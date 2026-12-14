@@ -100,9 +100,11 @@ class WebDriverW3CWebServer(object):
         self._wpt_certs_dir = os.path.join(self._runtime_path, '_wpt_certs')
         self._wpt_certs_cacert_pem = os.path.join(self._wpt_certs_dir, 'cacert.pem')
         config['ssl']['openssl']['base_path'] = self._wpt_certs_dir
+        self._check_hosts_resolve([config['browser_host']] + list(config['alternate_hosts'].values()))
         self._serve_file_aliases_from_runtime_path(config)
         self._port.host.filesystem.write_text_file(os.path.join(self._layout_doc_root, 'config.json'), json.dumps(config))
         self._server_host = config['browser_host']
+        self._server_alternate_host = config['alternate_hosts']['alt']
         self._server_http_port = config['ports']['http'][0]
         self._server_https_port = config['ports']['https'][0]
 
@@ -114,6 +116,17 @@ class WebDriverW3CWebServer(object):
         self._port.host.filesystem.write_text_file(self._pid_file, str(self._pid))
         if wait:
             self.wait_until_started()
+
+    def _check_hosts_resolve(self, hosts):
+        # The tests load pages from the hosts named in config.json and their www subdomains, which must resolve
+        # to this machine. systemd-resolved does that for every name under localhost; elsewhere they need hosts entries.
+        for host in hosts:
+            try:
+                socket.getaddrinfo(host, None)
+            except socket.gaierror:
+                _log.error('The WebDriver WPT server host %s does not resolve. Map it and its www, www1 and www2 subdomains to 127.0.0.1 '
+                           'in /etc/hosts, or use a resolver that maps every name under localhost to it, such as systemd-resolved.' % host)
+                raise RuntimeError('%s does not resolve' % host)
 
     def wait_until_started(self):
         if not self._wait_for_server():
@@ -160,6 +173,9 @@ class WebDriverW3CWebServer(object):
 
     def host(self):
         return self._server_host
+
+    def alternate_host(self):
+        return self._server_alternate_host
 
     def http_port(self):
         return self._server_http_port
